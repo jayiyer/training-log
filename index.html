@@ -447,6 +447,14 @@ function phAdd(inp){
  img.onerror=()=>alert('Could not read that photo.');img.src=u;inp.value='';
 }
 function phDel(id){if(!confirm('Delete this photo?'))return;idb().then(db=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').delete(id);tx.oncomplete=()=>{PH=PH.filter(p=>p.id!==id);phA=phB=null;render()}})}
+// Share sheet (AirDrop, Messages, Claude app). Must run straight from a tap, so the file is built without waiting.
+function phShare(id){
+ const p=PH.find(x=>x.id===id);if(!p)return;
+ const b=atob(p.data.split(',')[1]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+ const f=new File([u],'posture-'+p.view+'-'+p.date+'.jpg',{type:'image/jpeg'});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Posture photo '+p.date}).catch(()=>{});return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();
+}
 function phSetLine(v){phLine=v;document.querySelectorAll('.gl').forEach(e=>e.style.left=v+'%')}
 function photosCard(){
  const vs=PH.filter(p=>p.view===phView),a=vs.find(p=>p.id===phA)||vs[0],b=vs.find(p=>p.id===phB)||vs[vs.length-1];
@@ -461,11 +469,12 @@ function photosCard(){
   const gl=phGuide?`<div class="gl" style="position:absolute;top:0;bottom:0;left:${phLine}%;width:2px;background:#ef4444"></div>`:'';
   h+=`<div class="row" style="margin-top:10px"><div class="grow"><label>Before</label>${sel(a,'phA')}</div><div class="grow"><label>After</label>${sel(b,'phB')}</div></div>
   <div class="row" style="flex-wrap:nowrap;gap:6px;margin-top:8px"><div style="position:relative;flex:1"><img class="ph" src="${a.data}">${gl}</div><div style="position:relative;flex:1"><img class="ph" src="${b.data}">${gl}</div></div>
+  <div class="row" style="margin-top:8px"><button class="sm" onclick="phShare('${a.id}')">Share before</button><button class="sm" onclick="phShare('${b.id}')">Share after</button></div>
   <label class="row"><input type="checkbox" ${phGuide?'checked':''} onchange="phGuide=this.checked;render()"> <span>Show vertical guide line</span></label>
   ${phGuide?`<input type="range" min="10" max="90" value="${phLine}" oninput="phSetLine(this.value)" style="padding:0">`:''}
   <div class="sub">Move the line so it passes through your ear, shoulder, hip and ankle in the side view. Compare how far each sits from the line.</div>`;
  }
- if(vs.length)h+=`<details style="margin-top:8px"><summary class="sub" style="cursor:pointer">All ${phView} photos (${vs.length})</summary>${vs.map(p=>`<div class="li"><img src="${p.data}" style="width:56px;border-radius:6px"><div class="grow">${p.date}</div><button class="sm" onclick="phDel('${p.id}')">Delete</button></div>`).join('')}</details>`;
+ if(vs.length)h+=`<details style="margin-top:8px"><summary class="sub" style="cursor:pointer">All ${phView} photos (${vs.length})</summary>${vs.map(p=>`<div class="li"><img src="${p.data}" style="width:56px;border-radius:6px"><div class="grow">${p.date}</div><button class="sm" onclick="phShare('${p.id}')">Share</button><button class="sm" onclick="phDel('${p.id}')">Delete</button></div>`).join('')}</details>`;
  return h+'</div>';
 }
 function progressView(){
