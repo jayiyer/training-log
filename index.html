@@ -56,6 +56,9 @@ svg.chart2{width:100%;height:auto;display:block}
 .lg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:2px}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .ph{width:100%;display:block;border-radius:8px}
 td.g{background:var(--acc2)}td.z{color:var(--mute)}
+#lock{position:fixed;inset:0;background:var(--bg);z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+#dots{font-size:30px;letter-spacing:8px;margin:10px 0}
+.pad{display:grid;grid-template-columns:repeat(3,76px);gap:12px;margin:16px 0}.pad button{height:76px;width:76px;font-size:26px;border-radius:50%;padding:0}
 pre{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
 </style>
 </head>
@@ -63,6 +66,7 @@ pre{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px solid va
 <header><h1 id="ttl">Training</h1><div class="sub" id="sub"></div></header>
 <main id="app"></main>
 <div id="timer"><span id="tt"></span><span><button onclick="timerAdd(30)">+30s</button> <button onclick="timerStop()">Skip</button></span></div>
+<div id="lock"></div>
 <nav id="nav"></nav>
 
 <script>
@@ -550,11 +554,86 @@ function settingsView(){
  <div class="card"><h2>Your data</h2><div class="sub">Everything is stored on this phone only. Export a backup every week or two. Posture photos are stored on this phone too and are not part of the backup.</div>
  <div class="row" style="margin-top:8px"><button onclick="exportData()">Export backup</button><label class="sm" style="margin:0"><button onclick="document.getElementById('imp').click()">Import backup</button></label><input id="imp" type="file" accept=".json" style="display:none" onchange="importData(this)"></div>
  <button class="sm" style="margin-top:10px" onclick="resetAll()">Erase all data</button></div>
+ ${lockCard()}
  <div class="card"><h2>Install on iPhone</h2><div class="sub">Open the app's web address in Safari, tap Share, then Add to Home Screen.</div></div>`;
 }
 function exportData(){const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='training-backup-'+ds()+'.json';a.click()}
 function importData(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{try{const v=JSON.parse(t);if(!v.settings)throw 0;if(confirm('Replace all current data with this backup?')){S=v;save();render()}}catch(e){alert('That file is not a valid backup.')}})}
 function resetAll(){if(confirm('Erase everything on this device? Export a backup first.')&&confirm('Really erase?')){localStorage.removeItem(LS);S=init();render()}}
+
+/* ---------- app lock (4-digit PIN, hashed, stored on this device) ---------- */
+const LKEY=DEMO?'training.lock.demo':'training.lock.v1';
+let LOCK=null;try{LOCK=JSON.parse(localStorage.getItem(LKEY))}catch(e){}
+let locked=!!LOCK,pinBuf='',hiddenAt=0,fails=0,waitUntil=0;
+const canLock=()=>!!(window.crypto&&crypto.subtle&&crypto.getRandomValues);
+const hexs=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function pinHash(pin,salt){return hexs(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin)))}
+async function saveLock(pin,mins){const salt=hexs(crypto.getRandomValues(new Uint8Array(8)));LOCK={salt,hash:await pinHash(pin,salt),mins:mins};localStorage.setItem(LKEY,JSON.stringify(LOCK))}
+function lockMsg(m){const e=document.getElementById('lmsg');if(e)e.textContent=m}
+function drawDots(){const d=document.getElementById('dots');if(d)d.textContent=Array.from({length:4},(_,i)=>i<pinBuf.length?'●':'○').join(' ')}
+function showLock(mode){
+ const L=document.getElementById('lock');L.style.display='flex';
+ if(mode==='cover'){L.innerHTML='<h1>Training</h1>';return}
+ L.innerHTML=`<h1>Enter PIN</h1><div id="dots"></div><div class="sub" id="lmsg" style="min-height:20px"></div><div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(k=>k===''?'<span></span>':`<button onclick="pinKey('${k}')">${k}</button>`).join('')}</div><button class="sm" onclick="forgotPin()">Forgot PIN</button>`;
+ drawDots();
+}
+async function pinKey(k){
+ if(Date.now()<waitUntil){lockMsg('Too many tries. Wait '+Math.ceil((waitUntil-Date.now())/1000)+' seconds.');return}
+ if(k==='⌫')pinBuf=pinBuf.slice(0,-1);else if(pinBuf.length<4)pinBuf+=k;
+ drawDots();
+ if(pinBuf.length===4){
+  const ok=(await pinHash(pinBuf,LOCK.salt))===LOCK.hash;pinBuf='';
+  if(ok){fails=0;locked=false;document.getElementById('lock').style.display='none';render()}
+  else{fails++;drawDots();lockMsg('Wrong PIN');if(fails%5===0)waitUntil=Date.now()+30000*(fails/5)}
+ }
+}
+function forgotPin(){
+ if(!confirm('Forgot PIN erases ALL data in this app on this phone: logs, settings and photos. Erase now?'))return;
+ if(!confirm('Really erase everything?'))return;
+ localStorage.removeItem(LS);localStorage.removeItem(LKEY);
+ idb().then(db=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').clear();tx.oncomplete=()=>location.reload()}).catch(()=>location.reload());
+}
+document.addEventListener('visibilitychange',()=>{
+ if(!LOCK)return;
+ if(document.visibilityState==='hidden'){hiddenAt=Date.now();if(!locked)showLock('cover')}
+ else if(!locked){
+  if(Date.now()-hiddenAt>=LOCK.mins*60000){locked=true;pinBuf='';showLock('pin')}
+  else document.getElementById('lock').style.display='none';
+ }
+});
+const okPin=p=>/^\d{4}$/.test(p);
+async function lockOn(){
+ const a=document.getElementById('lk1').value,b=document.getElementById('lk2').value,m=+document.getElementById('lkm').value;
+ if(!okPin(a)){alert('Use exactly 4 digits.');return}
+ if(a!==b){alert('The two PINs do not match.');return}
+ await saveLock(a,m);locked=false;render();
+}
+async function lockChange(){
+ const c=document.getElementById('lkc').value,a=document.getElementById('lk1').value,b=document.getElementById('lk2').value;
+ if((await pinHash(c,LOCK.salt))!==LOCK.hash){alert('Current PIN is wrong.');return}
+ if(!okPin(a)||a!==b){alert('The new PINs must match and be exactly 4 digits.');return}
+ await saveLock(a,LOCK.mins);render();alert('PIN changed.');
+}
+async function lockOff(){
+ const c=document.getElementById('lkc').value;
+ if((await pinHash(c,LOCK.salt))!==LOCK.hash){alert('Current PIN is wrong.');return}
+ localStorage.removeItem(LKEY);LOCK=null;locked=false;render();
+}
+function lockMins(v){LOCK.mins=+v;localStorage.setItem(LKEY,JSON.stringify(LOCK))}
+function lockCard(){
+ if(!canLock())return `<div class="card"><h2>App lock</h2><div class="sub">Not available in this browser.</div></div>`;
+ const pinIn=(id,ph)=>`<input id="${id}" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="${ph}">`;
+ const mins=[[0,'Immediately'],[1,'After 1 minute'],[5,'After 5 minutes'],[15,'After 15 minutes'],[60,'After 1 hour']];
+ if(!LOCK)return `<div class="card"><h2>App lock</h2><div class="sub">Ask for a 4-digit PIN when you open the app. It hides your logs and photos from someone who borrows your unlocked phone. It does not encrypt anything, and your iPhone passcode is still the main protection. Forgetting the PIN means erasing the app's data, so keep your backup current.</div>
+  <label>New PIN</label>${pinIn('lk1','4 digits')}<label>Repeat PIN</label>${pinIn('lk2','4 digits')}
+  <label>Lock again</label><select id="lkm">${mins.map(([v,l])=>`<option value="${v}" ${v===15?'selected':''}>${l}</option>`).join('')}</select>
+  <button class="p" style="margin-top:10px" onclick="lockOn()">Turn on lock</button></div>`;
+ return `<div class="card"><h2>App lock is on</h2>
+  <label>Lock again</label><select onchange="lockMins(this.value)">${mins.map(([v,l])=>`<option value="${v}" ${v===LOCK.mins?'selected':''}>${l} away</option>`).join('')}</select>
+  <label>Current PIN</label>${pinIn('lkc','4 digits')}
+  <label>New PIN (to change it)</label>${pinIn('lk1','4 digits')}<label>Repeat new PIN</label>${pinIn('lk2','4 digits')}
+  <div class="row" style="margin-top:10px"><button onclick="lockChange()">Change PIN</button><button onclick="lockOff()">Turn off lock</button></div></div>`;
+}
 
 /* ---------- shell ---------- */
 const TABS=[['today','Today'],['progress','Progress'],['review','Review'],['settings','Settings']];
@@ -577,6 +656,7 @@ function render(){
  const y=window.scrollY;app.innerHTML=h;window.scrollTo(0,tab==='today'?y:0);
 }
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(LOCK)showLock('pin');
 render();phLoad();
 </script>
 </body>
