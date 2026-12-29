@@ -1,5 +1,5 @@
 // Offline shell cache. Bump VERSION when index.html changes so phones pick up the new copy.
-const VERSION = 'training-v6';
+const VERSION = 'training-v7';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

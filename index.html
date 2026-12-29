@@ -353,11 +353,33 @@ function todayView(){
  if(done.length)h+=`<div class="card"><b class="ok">Logged today:</b> ${done.map(s=>esc(s.title)).join(', ')}</div>`;
  if(p.kind!=='rest')h+=`<button class="p big" onclick="startWorkout('${d}')">${done.length?'Log another session':'Start'}</button>`;
  if(['A','B','C','D','rest'].includes(p.kind))h+=`<div class="card"><h2>Mobility (10 min, optional)</h2><div class="sub">Posture work for your neck, shoulders and hips. Do it at home or at the gym, whichever is convenient.</div><button class="sm" style="margin-top:8px" onclick="startWorkout('${d}','mob')">Start mobility</button></div>`;
+ h+=tomorrowCard(d)+weekStrip(d);
  {const lastPh=PH.length?PH[PH.length-1].date:null;
  if(phReady&&(!lastPh||dayDiff(d,lastPh)>=28))h+=`<div class="card"><h2>${lastPh?'Monthly posture photos due':'Baseline posture photos'}</h2><div class="sub">Front, side and back, same spot and lighting each time. Takes 2 minutes.</div><button class="sm" style="margin-top:8px" onclick="tab='progress';render()">Open photos</button></div>`}
  // quick body entry
  h+=`<div class="card"><h2>Morning weigh-in</h2><div class="row"><input id="bw" type="number" inputmode="decimal" step="0.1" placeholder="Weight (lb)" class="grow" style="width:45%"><input id="bwa" type="number" inputmode="decimal" step="0.25" placeholder="Waist (in, optional)" style="width:45%"></div><button class="sm" style="margin-top:8px" onclick="addBody()">Save</button> <span class="sub">${lastBodyText()}</span></div>`;
  return h;
+}
+function tomorrowCard(d){
+ const n=addDays(d,1),p=planFor(n),dn=DOW[pd(n).getDay()];
+ const EST={A:'About 55-60 min',B:'About 55-60 min',C:'About 50-55 min',D:'About 35 min',walk:'40-45 min walk + 10 min mobility',rest:'No training'};
+ let body;
+ if(p.kind==='rest')body='Rest day. Fasted glucose check, weigh-in and the weekly review.';
+ else if(p.checklist)body='Zone 2 walk on the flat treadmill, then 10 minutes of mobility. No gym needed.';
+ else{
+  const first=p.ex.slice(0,3).map(e=>e.name.replace(/\s*\(.*?\)/g,'')+' '+e.n+' x '+(e.lo===e.hi?e.lo:e.lo+'-'+e.hi)+(e.sw!==''&&!e.bw?' at '+fmt(e.sw)+' lb':'')).join('; ');
+  body=p.ex.length+' exercises. Starts with '+first+'. To start lifting by 7:00, leave home around 6:30.';
+ }
+ return `<div class="card"><h2>Tomorrow: ${dn}</h2><div><b>${esc(p.title)}</b> <span class="tag">${EST[p.kind]||''}</span></div><div class="sub" style="margin-top:6px">${esc(body)}</div><div class="sub" style="margin-top:6px">Weights update after you log today. Your morning check-in can still change tomorrow's plan.</div></div>`;
+}
+function weekStrip(d){
+ const ws=weekStartOf(d),LAB={A:'Lift A',B:'Lift B',C:'Lift C',D:'Lift D',walk:'Walk',rest:'Rest'};
+ let h='<div class="card"><h2>This week</h2><div class="row" style="gap:4px;flex-wrap:nowrap">';
+ for(let i=0;i<7;i++){
+  const x=addDays(ws,i),k=SCHED[pd(x).getDay()],did=S.sessions.some(s=>s.date===x&&s.kind!=='mob'),now=x===d;
+  h+=`<div style="flex:1;text-align:center;border:1px solid ${now?'var(--acc)':'var(--line)'};border-radius:10px;padding:6px 2px;background:${now?'var(--acc2)':'var(--card)'}"><div class="sub">${DOW[pd(x).getDay()].slice(0,3)}</div><div style="font-size:12px;font-weight:600">${LAB[k]}</div><div class="${did?'ok':'mut'}">${did?'✓':(x<d?'–':'&nbsp;')}</div></div>`;
+ }
+ return h+'</div><div class="sub" style="margin-top:6px">Saturday Lift D is optional. A check mark means you logged that day.</div></div>';
 }
 function lastBodyText(){const b=S.body.slice(-1)[0];return b?'Last: '+(b.weight?fmt(b.weight)+' lb':'')+(b.waist?' · waist '+fmt(b.waist)+' in':'')+' ('+b.date.slice(5)+')':''}
 function addBody(){const w=document.getElementById('bw').value,a=document.getElementById('bwa').value;if(!w&&!a)return;
