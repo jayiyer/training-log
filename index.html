@@ -336,6 +336,7 @@ function todayView(){
  const done=S.sessions.filter(s=>s.date===d);
  const isLift=['A','B','C','D'].includes(SCHED[pd(d).getDay()]);
  let h='';
+ h+=macroBanner(p.week);
  if(p.week<=0)h+=`<div class="note">Program starts ${esc(S.settings.start)}. You can still log a session today, it follows week 1.</div>`;
  if(['A','B','C','D','walk'].includes(SCHED[pd(d).getDay()])){
   h+=`<div class="card"><h2>Check-in (15 seconds)</h2>
@@ -360,6 +361,15 @@ function todayView(){
  h+=`<div class="card"><h2>Morning weigh-in</h2><div class="row"><input id="bw" type="number" inputmode="decimal" step="0.1" placeholder="Weight (lb)" class="grow" style="width:45%"><input id="bwa" type="number" inputmode="decimal" step="0.25" placeholder="Waist (in, optional)" style="width:45%"></div><button class="sm" style="margin-top:8px" onclick="addBody()">Save</button> <span class="sub">${lastBodyText()}</span></div>`;
  return h;
 }
+function macroBanner(w){
+ const MS={3:{from:3,to:4,txt:'Protein 26%, Carbs 42%, Fat 32%'},5:{from:5,to:99,txt:'Protein 30%, Carbs 40%, Fat 30%'}};
+ const done=S.settings.macroDone||{};
+ const k=w>=5?5:(w>=3?3:0);
+ if(!k||done[k])return '';
+ const m=MS[k];
+ return `<div class="card" style="border:2px solid var(--acc)"><h2>Update your MyFitnessPal macros</h2><div>${m.txt} on about ${fmt(S.settings.kcal||2150)} kcal a day.</div><div class="sub" style="margin:6px 0">${k===3?'Weeks 3 and 4. The next change is in week 5.':'Week 5 onward. This is the final split.'} If your 7-day weight average dropped under 0.5 lb a week for 2 weeks, cut 150 kcal. If it dropped over 1.5 lb a week, add 150 kcal.</div><button class="p" onclick="macroDone(${k})">Done, I updated MFP</button></div>`;
+}
+function macroDone(k){S.settings.macroDone=S.settings.macroDone||{};S.settings.macroDone[k]=true;save();render()}
 function tomorrowCard(d){
  const n=addDays(d,1),p=planFor(n),dn=DOW[pd(n).getDay()];
  const EST={A:'About 55-60 min',B:'About 55-60 min',C:'About 50-55 min',D:'About 35 min',walk:'40-45 min walk + 10 min mobility',rest:'No training'};
