@@ -140,6 +140,7 @@ const DAYS={
 const HOTEL={squat:'goblet',bench:'dbbench',row:'mrow',rdl:'dbrdl',dl:'dbrdl',ohp:'dbohp',legpress:'splitsq',psquat:'goblet',hipthrust:'bridge'};
 const HOME=['bwsquat','bandrow','pushup','bridge','bandpull','homeohp'];
 const SCHED={1:'A',2:'walk',3:'B',4:'walk',5:'C',6:'D',0:'rest'};
+function baseKind(d){return (S.moves&&S.moves[d])||SCHED[pd(d).getDay()]}
 const MOB=[{id:'chin',t:'Chin tucks x10'},{id:'pec',t:'Doorway pec stretch, 2 x 30 sec per side'},{id:'wall',t:'Wall slides x10'},{id:'thor',t:'Thoracic extension over a rolled towel x10'},{id:'hipflex',t:'Half-kneeling hip-flexor stretch, 2 x 30 sec per side'},{id:'bridge',t:'Glute bridge x12'},{id:'bander',t:'Band external rotation x12 per side'}];
 const WARMUP=[{id:'wcardio',t:'Easy bike or flat walk, 3 min'},{id:'bandpull',t:'Band pull-aparts x15'},{id:'bridge',t:'Glute bridge x10'},{id:'bwsquat',t:'Bodyweight squat to depth x8'}];
 const uiOpen={};
@@ -227,7 +228,7 @@ function suggest(id,mul){
 function ci(d){return S.checkins[d]||null}
 function planFor(d){
  const wk=weekNo(d),ph=phase(wk),dow=pd(d).getDay();
- let kind=SCHED[dow];const c=ci(d),reasons=[];
+ let kind=baseKind(d);const c=ci(d),reasons=[];
  let setsDelta=0,mul=1,loc='gym',mins=60,rir=ph.rir,sick=false;
  if(c){
   loc=c.loc||'gym';mins=c.mins||60;
@@ -334,11 +335,11 @@ function planHTML(p){
 function todayView(){
  const d=ds(),p=planFor(d),c=ci(d)||{loc:'gym',mins:60};
  const done=S.sessions.filter(s=>s.date===d);
- const isLift=['A','B','C','D'].includes(SCHED[pd(d).getDay()]);
+ const isLift=['A','B','C','D'].includes(baseKind(d));
  let h='';
  h+=macroBanner(p.week);
  if(p.week<=0)h+=`<div class="note">Program starts ${esc(S.settings.start)}. You can still log a session today, it follows week 1.</div>`;
- if(['A','B','C','D','walk'].includes(SCHED[pd(d).getDay()])){
+ if(['A','B','C','D','walk'].includes(baseKind(d))){
   h+=`<div class="card"><h2>Check-in (15 seconds)</h2>
   <label>Time asleep last night (hours)</label><input type="text" inputmode="decimal" placeholder="6.5 or 6:20" value="${esc(c.sleep==null||c.sleep===''?'':fmt(c.sleep))}" onchange="setSleep(this.value)">
   <div class="sub">Use time asleep from your Watch or Sleep Cycle, not time in bed. Under 6 h trims the session, under 5 h swaps it for a walk.</div>
@@ -350,7 +351,7 @@ function todayView(){
   <label>Minutes available</label>${seg('mins',[30,45,60],c.mins||60,['30','45','60'])}`:''}
   <label class="row"><input type="checkbox" ${c.sick?'checked':''} onchange="setCI('sick',this.checked)"> <span>Feeling sick</span></label></div>`;
  }
- h+=planHTML(p);
+ h+=shiftCard(d,p)+planHTML(p);
  if(done.length)h+=`<div class="card"><b class="ok">Logged today:</b> ${done.map(s=>esc(s.title)).join(', ')}</div>`;
  if(p.kind!=='rest')h+=`<button class="p big" onclick="startWorkout('${d}')">${done.length?'Log another session':'Start'}</button>`;
  if(['A','B','C','D','rest'].includes(p.kind))h+=`<div class="card"><h2>Mobility (10 min, optional)</h2><div class="sub">Posture work for your neck, shoulders and hips. Do it at home or at the gym, whichever is convenient.</div><button class="sm" style="margin-top:8px" onclick="startWorkout('${d}','mob')">Start mobility</button></div>`;
@@ -361,6 +362,36 @@ function todayView(){
  h+=`<div class="card"><h2>Morning weigh-in</h2><div class="row"><input id="bw" type="number" inputmode="decimal" step="0.1" placeholder="Weight (lb)" class="grow" style="width:45%"><input id="bwa" type="number" inputmode="decimal" step="0.25" placeholder="Waist (in, optional)" style="width:45%"></div><button class="sm" style="margin-top:8px" onclick="addBody()">Save</button> <span class="sub">${lastBodyText()}</span></div>`;
  return h;
 }
+function shiftPlan(d){
+ const ws=weekStartOf(d),base=baseKind(d),LIFT=['A','B','C','D'];
+ if(!LIFT.includes(base)||base==='D')return null;
+ const later=[];for(let i=1;i<=6;i++){const x=addDays(d,i);if(dayDiff(x,ws)>6)break;const k=baseKind(x);if(LIFT.includes(k)&&!S.sessions.some(s=>s.date===x&&s.kind!=='mob'))later.push(k)}
+ const queue=[base].concat(later.filter(k=>k!=='D'),later.filter(k=>k==='D'));
+ const sat=addDays(ws,5),moves={},dropped=[];moves[d]='walk';
+ let slot=addDays(d,1),q=0;
+ for(let x=addDays(d,1);dayDiff(x,sat)<=0;x=addDays(x,1)){
+  if(x===slot&&q<queue.length){moves[x]=queue[q++];slot=addDays(slot,2)}else moves[x]='walk';
+ }
+ for(;q<queue.length;q++)dropped.push(queue[q]);
+ moves[addDays(ws,6)]='rest';
+ return{moves,dropped,base};
+}
+function shiftCard(d,p){
+ const sp=shiftPlan(d),ws=weekStartOf(d);
+ const moved=Object.keys(S.moves||{}).some(k=>dayDiff(k,ws)>=0&&dayDiff(k,ws)<=6);
+ let h='';
+ const lifted=S.sessions.some(s=>s.date===d&&s.kind!=='mob');
+ const c=ci(d);
+ if(sp&&!lifted&&(p.kind==='walk'||(c&&c.sick))){
+  const LAB={A:'Lift A',B:'Lift B',C:'Lift C',D:'Lift D',walk:'Walk',rest:'Rest'};
+  const list=Object.keys(sp.moves).sort().filter(k=>k!==d&&dayDiff(k,d)>0).map(k=>DOW[pd(k).getDay()].slice(0,3)+' '+LAB[sp.moves[k]]).join(', ');
+  h+=`<div class="card"><h2>Missed ${LAB[sp.base]} today?</h2><div class="sub">Shift the rest of this week so you do not lose it: ${esc(list)}.${sp.dropped.length?' Dropped this week: '+sp.dropped.map(k=>LAB[k]).join(', ')+'.':''} Lifts stay a day apart so your legs and back can recover. Only lift again once you feel normal. If you still feel sick tomorrow, shift again from that day.</div><button class="sm" style="margin-top:8px" onclick="applyShift('${d}')">Shift this week</button></div>`;
+ }
+ if(moved)h+=`<div class="sub" style="margin:0 0 8px">This week's schedule was shifted. <a href="#" onclick="undoShift('${d}');return false">Undo shifts this week</a></div>`;
+ return h;
+}
+function applyShift(d){const sp=shiftPlan(d);if(!sp)return;S.moves=S.moves||{};Object.assign(S.moves,sp.moves);save();render()}
+function undoShift(d){const ws=weekStartOf(d);for(const k of Object.keys(S.moves||{}))if(dayDiff(k,ws)>=0&&dayDiff(k,ws)<=6)delete S.moves[k];save();render()}
 function macroBanner(w){
  const MS={3:{from:3,to:4,txt:'Protein 26%, Carbs 42%, Fat 32%'},5:{from:5,to:99,txt:'Protein 30%, Carbs 40%, Fat 30%'}};
  const done=S.settings.macroDone||{};
@@ -386,10 +417,10 @@ function weekStrip(d){
  const ws=weekStartOf(d),LAB={A:'Lift A',B:'Lift B',C:'Lift C',D:'Lift D',walk:'Walk',rest:'Rest'};
  let h='<div class="card"><h2>This week</h2><div class="row" style="gap:4px;flex-wrap:nowrap">';
  for(let i=0;i<7;i++){
-  const x=addDays(ws,i),k=SCHED[pd(x).getDay()],did=S.sessions.some(s=>s.date===x&&s.kind!=='mob'),now=x===d;
+  const x=addDays(ws,i),k=baseKind(x),did=S.sessions.some(s=>s.date===x&&s.kind!=='mob'),now=x===d;
   h+=`<div style="flex:1;text-align:center;border:1px solid ${now?'var(--acc)':'var(--line)'};border-radius:10px;padding:6px 2px;background:${now?'var(--acc2)':'var(--card)'}"><div class="sub">${DOW[pd(x).getDay()].slice(0,3)}</div><div style="font-size:12px;font-weight:600">${LAB[k]}</div><div class="${did?'ok':'mut'}">${did?'✓':(x<d?'–':'&nbsp;')}</div></div>`;
  }
- return h+'</div><div class="sub" style="margin-top:6px">Saturday Lift D is optional. A check mark means you logged that day.</div></div>';
+ return h+'</div><div class="sub" style="margin-top:6px">Lift D is optional. A check mark means you logged that day.</div></div>';
 }
 function lastBodyText(){const b=S.body.slice(-1)[0];return b?'Last: '+(b.weight?fmt(b.weight)+' lb':'')+(b.waist?' · waist '+fmt(b.waist)+' in':'')+' ('+b.date.slice(5)+')':''}
 function addBody(){const w=document.getElementById('bw').value,a=document.getElementById('bwa').value;if(!w&&!a)return;
